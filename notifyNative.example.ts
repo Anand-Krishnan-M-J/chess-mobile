@@ -1,4 +1,4 @@
-export type NativeChessEvent = 'MOVE' | 'CAPTURE' | 'CHECK' | 'GAME_OVER';
+export type NativeChessEvent = 'MOVE' | 'CAPTURE' | 'PAWN_SELECT' | 'PAWN_SCRAPE' | 'PAWN_IMPACT' | 'CHECK' | 'GAME_OVER';
 
 /** Safe to call in the normal web app: it does nothing outside the native WebView. */
 export function notifyNative(type: NativeChessEvent): void {

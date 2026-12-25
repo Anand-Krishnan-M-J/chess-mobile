@@ -28,7 +28,7 @@ const READY_PROGRESS = 0.9;
 const LOAD_TIMEOUT_MS = 20_000;
 
 type NativeMessage = {
-  type?: 'MOVE' | 'CAPTURE' | 'CHECK' | 'GAME_OVER';
+  type?: 'MOVE' | 'CAPTURE' | 'PAWN_SELECT' | 'PAWN_SCRAPE' | 'PAWN_IMPACT' | 'CHECK' | 'GAME_OVER';
 };
 
 SplashScreen.setOptions({ duration: 250, fade: true });
@@ -119,6 +119,13 @@ export default function App() {
     if (!message || typeof message.type !== 'string') return;
 
     switch (message.type) {
+      case 'PAWN_SELECT':
+        void Haptics.selectionAsync().catch(() => undefined);
+        break;
+      case 'PAWN_IMPACT':
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => undefined);
+        break;
+      case 'PAWN_SCRAPE':
       case 'MOVE':
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
         break;
@@ -193,6 +200,7 @@ export default function App() {
         originWhitelist={['*']}
         androidLayerType="hardware"
         webviewDebuggingEnabled={__DEV__}
+        injectedJavaScript="window.__vigilHaptics = true; true;"
         onMessage={handleMessage}
         onLoadStart={() => {
           setLoadFailed(false);
