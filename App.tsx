@@ -16,7 +16,7 @@ import {
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 // Change this one value when pointing the wrapper at another deployed build.
-const WEB_APP_URL = 'https://chess.anandkris.com';
+const WEB_APP_URL = 'https://www.wizchess.fun';
 
 // For a future bundled static build, copy the exported site to
 // android/app/src/main/assets/web, then replace the constant above with:

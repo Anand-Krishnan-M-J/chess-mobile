@@ -7,7 +7,7 @@ An Expo/React Native Android shell for the existing Wizard Chess React + React T
 Edit `WEB_APP_URL` near the top of `App.tsx`. It defaults to:
 
 ```text
-https://chess.anandkris.com
+https://www.wizchess.fun
 ```
 
 A commented `file:///android_asset/web/index.html` alternative is included for a future bundled static export. The static export and asset-copying process are intentionally not enabled yet. Camera and microphone access require HTTPS when using the remote site.
