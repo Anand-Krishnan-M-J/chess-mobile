@@ -1,4 +1,8 @@
 import { useNetInfo } from '@react-native-community/netinfo';
+import * as Linking from 'expo-linking';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { dailyCalendar, gameLink, isGameOrigin, sharePayload, WEB_APP_URL } from './gameLinks';
+import { backInGame, installBridge } from './webBridge';
 import * as Haptics from 'expo-haptics';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as SplashScreen from 'expo-splash-screen';
@@ -9,26 +13,31 @@ import {
   Alert,
   BackHandler,
   Pressable,
-  SafeAreaView,
+  Share,
   StyleSheet,
   Text,
 } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
-// Change this one value when pointing the wrapper at another deployed build.
-const WEB_APP_URL = 'https://www.wizchess.fun';
-
-// For a future bundled static build, copy the exported site to
-// android/app/src/main/assets/web, then replace the constant above with:
-// const WEB_APP_URL = 'file:///android_asset/web/index.html';
-
 const BACKGROUND = '#08090d';
 const IS_REMOTE_WEB_APP = /^https?:\/\//i.test(WEB_APP_URL);
-const READY_PROGRESS = 0.9;
 const LOAD_TIMEOUT_MS = 20_000;
 
 type NativeMessage = {
-  type?: 'MOVE' | 'CAPTURE' | 'PAWN_SELECT' | 'PAWN_SCRAPE' | 'PAWN_IMPACT' | 'CHECK' | 'GAME_OVER';
+  url?: string;
+  type?:
+    | 'ROUTE'
+    | 'BACK'
+    | 'SHARE'
+    | 'CONNECT_ACCOUNT'
+    | 'DAILY_CALENDAR'
+    | 'MOVE'
+    | 'CAPTURE'
+    | 'PAWN_SELECT'
+    | 'PAWN_SCRAPE'
+    | 'PAWN_IMPACT'
+    | 'CHECK'
+    | 'GAME_OVER';
 };
 
 SplashScreen.setOptions({ duration: 250, fade: true });
@@ -37,7 +46,7 @@ function LoadingOverlay({ progress }: { progress: number }) {
   return (
     <SafeAreaView style={[styles.overlay, styles.loading]}>
       <ActivityIndicator size="large" color="#d7bc78" />
-      <Text style={styles.loadingTitle}>Wizard Chess</Text>
+      <Text style={styles.loadingTitle}>Wizard’s Chess</Text>
       <Text style={styles.loadingText}>Entering the chamber…</Text>
       {progress > 0 && <Text style={styles.progressText}>{Math.round(progress * 100)}%</Text>}
     </SafeAreaView>
@@ -48,7 +57,9 @@ function LoadErrorScreen({ offline, onRetry }: { offline: boolean; onRetry: () =
   return (
     <SafeAreaView style={[styles.overlay, styles.errorScreen]}>
       <Text style={styles.errorIcon}>{offline ? '◌' : '!'}</Text>
-      <Text style={styles.errorTitle}>{offline ? 'You are offline' : 'Unable to load the game'}</Text>
+      <Text style={styles.errorTitle}>
+        {offline ? 'You are offline' : 'Unable to load the game'}
+      </Text>
       <Text style={styles.errorText}>
         {offline
           ? 'Connect to the internet, then try again. Your game will open when the connection is ready.'
@@ -56,7 +67,7 @@ function LoadErrorScreen({ offline, onRetry }: { offline: boolean; onRetry: () =
       </Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Retry loading Wizard Chess"
+        accessibilityLabel="Retry loading Wizard’s Chess"
         onPress={onRetry}
         style={({ pressed }) => [styles.retryButton, pressed && styles.retryButtonPressed]}
       >
@@ -67,6 +78,18 @@ function LoadErrorScreen({ offline, onRetry }: { offline: boolean; onRetry: () =
 }
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <ChessShell />
+    </SafeAreaProvider>
+  );
+}
+
+function ChessShell() {
+  const web = useRef<WebView<object>>(null);
+  const current = useRef(WEB_APP_URL);
+  const canGoBack = useRef(false);
+  const [uri, setUri] = useState<string | null>(null);
   useKeepAwake();
 
   const { isConnected, isInternetReachable } = useNetInfo();
@@ -76,12 +99,46 @@ export default function App() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const exitPromptVisible = useRef(false);
 
-  const offline =
-    IS_REMOTE_WEB_APP && (isConnected === false || isInternetReachable === false);
+  const openLink = useCallback((url: string) => {
+    const next = gameLink(url);
+    if (!next || next === current.current) return;
+    const open = () => {
+      current.current = next;
+      setUri(next);
+      setLoadAttempt((attempt) => attempt + 1);
+      setLoadFailed(false);
+      setIsLoading(true);
+    };
+    if (current.current.startsWith(WEB_APP_URL + '/game')) {
+      Alert.alert('Leave this board?', 'Open the new challenge instead?', [
+        { text: 'Keep playing', style: 'cancel' },
+        { text: 'Open', onPress: open },
+      ]);
+    } else open();
+  }, []);
+  useEffect(() => {
+    let active = true;
+    const sub = Linking.addEventListener('url', ({ url }) => openLink(url));
+    void Linking.getInitialURL()
+      .then((url) => {
+        if (!active || current.current !== WEB_APP_URL) return;
+        current.current = gameLink(url) ?? WEB_APP_URL;
+        setUri(current.current);
+      })
+      .catch(() => {
+        if (active) setUri(WEB_APP_URL);
+      });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [openLink]);
+  const offline = IS_REMOTE_WEB_APP && (isConnected === false || isInternetReachable === false);
   // After a successful load, a temporary network drop must not destroy an active game.
   const showErrorScreen = loadFailed || (offline && isLoading);
 
   const retry = useCallback(() => {
+    setUri(current.current);
     setLoadFailed(false);
     setLoadProgress(0);
     setIsLoading(true);
@@ -107,129 +164,207 @@ export default function App() {
     return () => clearTimeout(timeout);
   }, [handleLoadFailure, isLoading, loadAttempt, loadFailed]);
 
-  const handleMessage = useCallback((event: WebViewMessageEvent) => {
-    let message: NativeMessage | null;
-
-    try {
-      message = JSON.parse(event.nativeEvent.data) as NativeMessage | null;
-    } catch {
+  const confirmBack = useCallback(() => {
+    if (exitPromptVisible.current) return;
+    const path = new URL(current.current).pathname;
+    const lobby = () => {
+      current.current = WEB_APP_URL;
+      setUri(WEB_APP_URL);
+      setLoadFailed(false);
+      setIsLoading(true);
+      setLoadAttempt((x) => x + 1);
+    };
+    if (path !== '/' && path !== '/game') {
+      if (canGoBack.current && web.current && !loadFailed) web.current.goBack();
+      else lobby();
       return;
     }
-
-    if (!message || typeof message.type !== 'string') return;
-
-    switch (message.type) {
-      case 'PAWN_SELECT':
-        void Haptics.selectionAsync().catch(() => undefined);
-        break;
-      case 'PAWN_IMPACT':
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => undefined);
-        break;
-      case 'PAWN_SCRAPE':
-      case 'MOVE':
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-        break;
-      case 'CAPTURE':
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-        break;
-      case 'CHECK':
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
-          () => undefined,
-        );
-        break;
-      case 'GAME_OVER':
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-          () => undefined,
-        );
-        break;
-    }
-  }, []);
-
-  useEffect(() => {
-    const onBackPress = () => {
-      if (exitPromptVisible.current) return true;
-      exitPromptVisible.current = true;
-
-      Alert.alert(
-        'Exit game?',
-        'Are you sure you want to close Wizard Chess?',
-        [
-          {
-            text: 'Keep playing',
-            style: 'cancel',
-            onPress: () => {
-              exitPromptVisible.current = false;
-            },
-          },
-          {
-            text: 'Exit',
-            style: 'destructive',
-            onPress: () => BackHandler.exitApp(),
-          },
-        ],
+    exitPromptVisible.current = true;
+    const dismiss = () => {
+      exitPromptVisible.current = false;
+    };
+    const game = path === '/game';
+    Alert.alert(
+      game ? 'Leave this board?' : 'Exit Wizard’s Chess?',
+      game ? 'Return to the lobby?' : 'Close the app?',
+      [
+        { text: 'Stay', style: 'cancel', onPress: dismiss },
         {
-          cancelable: true,
-          onDismiss: () => {
-            exitPromptVisible.current = false;
+          text: game ? 'Lobby' : 'Exit',
+          onPress: () => {
+            dismiss();
+            if (game && web.current && !loadFailed && !isLoading)
+              web.current.injectJavaScript("window.dispatchEvent(new Event('wc:lobby'));true;");
+            else if (game) lobby();
+            else BackHandler.exitApp();
           },
         },
-      );
+      ],
+      { cancelable: true, onDismiss: dismiss },
+    );
+  }, [loadFailed, isLoading]);
 
+  const handleMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      if (!isGameOrigin(event.nativeEvent.url) || event.nativeEvent.data.length > 2048) return;
+      let message: NativeMessage | null;
+
+      try {
+        message = JSON.parse(event.nativeEvent.data) as NativeMessage | null;
+      } catch {
+        return;
+      }
+
+      if (!message || typeof message.type !== 'string') return;
+
+      switch (message.type) {
+        case 'ROUTE':
+          if (message.url && isGameOrigin(message.url)) current.current = message.url;
+          break;
+        case 'CONNECT_ACCOUNT':
+          if (/^\/auth\/(login|signup)$/.test(new URL(event.nativeEvent.url).pathname)) {
+            void Linking.openURL(WEB_APP_URL + '/auth/connect').catch(() =>
+              Alert.alert('Open your browser', 'Visit www.wizchess.fun/auth/connect for an app code.'),
+            );
+          }
+          break;
+        case 'DAILY_CALENDAR': {
+          const calendar = dailyCalendar(message);
+          if (calendar)
+            void Linking.openURL(calendar).catch(() =>
+              Alert.alert('Calendar unavailable', 'You can add wizchess.fun/daily in your calendar.'),
+            );
+          break;
+        }
+        case 'SHARE': {
+          const content = sharePayload(message);
+          const reply = (ok: boolean) =>
+            web.current?.injectJavaScript('window.__wizardShareResult?.(' + String(ok) + ');true;');
+          if (!content) {
+            reply(false);
+            break;
+          }
+          void Share.share({ message: content })
+            .then((result) => reply(result.action === Share.sharedAction))
+            .catch(() => reply(false));
+          break;
+        }
+        case 'BACK':
+          confirmBack();
+          break;
+        case 'PAWN_SELECT':
+          void Haptics.selectionAsync().catch(() => undefined);
+          break;
+        case 'PAWN_IMPACT':
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => undefined);
+          break;
+        case 'PAWN_SCRAPE':
+        case 'MOVE':
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+          break;
+        case 'CAPTURE':
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+          break;
+        case 'CHECK':
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
+            () => undefined,
+          );
+          break;
+        case 'GAME_OVER':
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+            () => undefined,
+          );
+          break;
+      }
+    },
+    [confirmBack],
+  );
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!web.current || showErrorScreen || isLoading) confirmBack();
+      else web.current.injectJavaScript(backInGame);
       return true;
-    };
-
-    const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
-    return () => subscription.remove();
-  }, []);
+    });
+    return () => sub.remove();
+  }, [showErrorScreen, isLoading, confirmBack]);
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar hidden />
-      <WebView
-        key={loadAttempt}
-        source={{ uri: WEB_APP_URL }}
-        style={styles.webView}
-        containerStyle={styles.webViewContainer}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        allowsInlineMediaPlayback={true}
-        mediaPlaybackRequiresUserAction={false}
-        allowsFullscreenVideo={true}
-        overScrollMode="never"
-        bounces={false}
-        originWhitelist={['*']}
-        androidLayerType="hardware"
-        webviewDebuggingEnabled={__DEV__}
-        injectedJavaScript="window.__vigilHaptics = true; true;"
-        onMessage={handleMessage}
-        onLoadStart={() => {
-          setLoadFailed(false);
-          setLoadProgress(0);
-          setIsLoading(true);
-        }}
-        onLoad={finishLoading}
-        onLoadEnd={finishLoading}
-        onLoadProgress={(event) => {
-          const progress = event.nativeEvent.progress;
-          setLoadProgress(progress);
-          // Android progress can reach the page before onLoadEnd is delivered.
-          if (progress >= READY_PROGRESS) finishLoading();
-        }}
-        onError={(event) => {
-          if (__DEV__) console.warn('[WebView] Load error:', event.nativeEvent);
-          handleLoadFailure();
-        }}
-        onRenderProcessGone={handleLoadFailure}
-        onHttpError={(event) => {
-          const withoutTrailingSlash = (url: string) => url.replace(/\/$/, '');
-          if (
-            event.nativeEvent.statusCode >= 400 &&
-            withoutTrailingSlash(event.nativeEvent.url) === withoutTrailingSlash(WEB_APP_URL)
-          ) {
+      {uri && (
+        <WebView<object>
+          ref={web}
+          key={loadAttempt}
+          source={{ uri }}
+          style={styles.webView}
+          containerStyle={styles.webViewContainer}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          allowsInlineMediaPlayback={true}
+          mediaPlaybackRequiresUserAction={false}
+          allowsFullscreenVideo={true}
+          overScrollMode="never"
+          bounces={false}
+          originWhitelist={['*']}
+          mixedContentMode="never"
+          allowFileAccess={false}
+          allowFileAccessFromFileURLs={false}
+          allowUniversalAccessFromFileURLs={false}
+          geolocationEnabled={false}
+          thirdPartyCookiesEnabled={false}
+          javaScriptCanOpenWindowsAutomatically={false}
+          injectedJavaScript={installBridge}
+          injectedJavaScriptBeforeContentLoaded={installBridge}
+          onNavigationStateChange={(state) => {
+            if (isGameOrigin(state.url)) {
+              current.current = state.url;
+              canGoBack.current = state.canGoBack;
+            }
+          }}
+          onShouldStartLoadWithRequest={(request) => {
+            if (isGameOrigin(request.url)) return true;
+            if (/^mailto:anandkrishmj@gmail\.com(?:\?|$)/i.test(request.url))
+              void Linking.openURL(request.url).catch(() => undefined);
+            return false;
+          }}
+          onOpenWindow={({ nativeEvent }) => {
+            const link = gameLink(nativeEvent.targetUrl);
+            if (link) openLink(link);
+            else if (nativeEvent.targetUrl === WEB_APP_URL + '/privacy#conduct') {
+              web.current?.injectJavaScript("location.assign('/privacy#conduct');true;");
+            }
+          }}
+          onContentProcessDidTerminate={handleLoadFailure}
+          androidLayerType="hardware"
+          webviewDebuggingEnabled={__DEV__}
+          onMessage={handleMessage}
+          onLoadStart={() => {
+            setLoadFailed(false);
+            setLoadProgress(0);
+            setIsLoading(true);
+          }}
+          onLoad={finishLoading}
+          onLoadProgress={(event) => {
+            const progress = event.nativeEvent.progress;
+            setLoadProgress(progress);
+          }}
+          onError={(event) => {
+            if (__DEV__) console.warn('[WebView] Load error:', event.nativeEvent);
             handleLoadFailure();
-          }
-        }}
-      />
+          }}
+          onRenderProcessGone={handleLoadFailure}
+          onHttpError={(event) => {
+            const withoutTrailingSlash = (url: string) => url.replace(/\/$/, '');
+            if (
+              event.nativeEvent.statusCode >= 400 &&
+              withoutTrailingSlash(event.nativeEvent.url) === withoutTrailingSlash(current.current)
+            ) {
+              handleLoadFailure();
+            }
+          }}
+        />
+      )}
       {isLoading && !showErrorScreen && <LoadingOverlay progress={loadProgress} />}
       {showErrorScreen && <LoadErrorScreen offline={offline} onRetry={retry} />}
     </SafeAreaView>

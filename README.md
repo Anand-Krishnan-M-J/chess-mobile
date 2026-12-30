@@ -1,10 +1,10 @@
 # Wizard Chess mobile wrapper
 
-An Expo/React Native Android shell for the existing Wizard Chess React + React Three Fiber web app. Chess, rendering, authentication, multiplayer, and WebRTC remain in the website; the native app supplies full-screen presentation, wake lock, haptics, connectivity handling, and Android lifecycle behavior.
+The Expo app loads Wizard’s Chess in a WebView on Android and iOS. The website handles chess, rendering, accounts, multiplayer and WebRTC. The app provides full-screen play, native sharing, haptics, wake lock and network recovery.
 
 ## Web app URL
 
-Edit `WEB_APP_URL` near the top of `App.tsx`. It defaults to:
+Edit `WEB_APP_URL` in `gameLinks.ts`. It defaults to:
 
 ```text
 https://www.wizchess.fun
@@ -62,7 +62,7 @@ npx eas-cli@latest login
 npx eas-cli@latest build --platform android --profile preview
 ```
 
-On the first build, follow the EAS prompts to create/link the Expo project and generate an Android keystore. When the build finishes, download the `.apk` from the URL printed by EAS. With a USB-debugging device connected, install it using:
+Check `npx eas-cli@latest project:info` first. The existing project slug is `wizard-chess` and its ID is `3f547e41-62ec-4004-9282-3a487185b12e`. Stop if the project differs or asks to replace the signing key. Download the preview APK from the build page. To install it with a USB debugging device connected, run this command.
 
 ```bash
 adb install -r /path/to/downloaded/app.apk
@@ -105,7 +105,21 @@ cd /run/media/anand-krishnan-m-j/my_works_and_goals/Projects/2025/chess-mobile
 npx eas-cli@latest build --platform android --profile production
 ```
 
-The `production` profile explicitly uses `app-bundle`, producing an `.aab`. Before submission, replace the placeholder Expo icons/splash artwork, update the app identity if desired, increment the Android version for later releases, and complete Play Store privacy/permission declarations for camera and microphone use.
+The production profile uses remote version increments and produces a signed Android App Bundle. Verify the package `fun.wizchess.chess`, signing key and current game host on a device. After Play Console enrollment, create the app record and upload the new bundle to internal testing. The Expo submission profile also targets the internal track as a draft. Complete the store listing, Data safety form, content rating, permissions, account deletion and applicable testing requirements before applying for production.
+
+## Build for iOS
+
+After Apple Developer enrollment, confirm availability of the proposed `com.anandkris.chess` identifier in the intended Apple team. Match the identifier in the Apple developer account, Expo config and App Store Connect record. Run the following from the mobile project with the verified Expo account.
+
+```bash
+npx eas-cli@latest build --platform ios --profile production
+```
+
+To upload a specific signed build for TestFlight, use `npx eas-cli@latest submit --platform ios --id BUILD_ID` with the verified build ID. Test iPhone and iPad layouts, optional camera and microphone access, account deletion, game sharing, haptics and offline recovery. Check the privacy disclosures and screenshots before submitting for App Review.
+
+## Release checks
+
+Run `npm test`, `npm run lint`, `npx tsc --noEmit` and `npx expo install --check`. Confirm that both platforms bundle with `npx expo export --platform android --platform ios`. Bundle checks do not sign a native app or publish it.
 
 ## Validate the JavaScript app
 

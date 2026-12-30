@@ -6,6 +6,7 @@ module.exports = function withAndroidHardwareAcceleration(config) {
     const application = androidConfig.modResults.manifest.application?.[0];
     if (application) {
       application.$['android:hardwareAccelerated'] = 'true';
+      application.$['android:usesCleartextTraffic'] = 'false';
     }
     return androidConfig;
   });

@@ -1,21 +1,22 @@
 {
   "expo": {
-    "name": "Wizard Chess",
+    "name": "Wizard’s Chess",
     "slug": "wizard-chess",
     "version": "1.0.0",
-    "orientation": "landscape",
-    "icon": "./assets/icon.png",
+    "orientation": "default",
+    "icon": "./assets/brand/knight.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#08090d",
     "ios": {
+      "bundleIdentifier": "com.anandkris.chess",
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Wizard Chess uses your camera for optional video calls with your opponent.",
-        "NSMicrophoneUsageDescription": "Wizard Chess uses your microphone for optional voice calls with your opponent."
+        "NSMicrophoneUsageDescription": "Use your microphone for optional calls or spoken chess moves when supported."
       }
     },
     "android": {
-      "package": "com.anandkris.chess",
+      "package": "fun.wizchess.chess",
       "versionCode": 1,
       "permissions": [
         "INTERNET",
@@ -28,27 +29,103 @@
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#08090d",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#101d2b",
+        "foregroundImage": "./assets/brand/foreground.png",
+        "monochromeImage": "./assets/brand/monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
+          "data": [
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/game"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/daily"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "pathPrefix": "/puzzles"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/battle"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/tower"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/play-with-friends"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/play-vs-computer"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/voice-controlled-chess"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/wizards-chess-rules"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/mcgonagall-chess-puzzle"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/rules"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/advanced-chess"
+            },
+            {
+              "scheme": "https",
+              "host": "www.wizchess.fun",
+              "path": "/armory"
+            }
+          ]
+        }
+      ]
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/brand/favicon.png"
     },
     "plugins": [
       [
         "expo-splash-screen",
         {
           "backgroundColor": "#08090d",
-          "image": "./assets/splash-icon.png",
+          "image": "./assets/brand/splash.png",
           "imageWidth": 160,
           "resizeMode": "contain",
           "dark": {
             "backgroundColor": "#08090d",
-            "image": "./assets/splash-icon.png"
+            "image": "./assets/brand/splash.png"
           }
         }
       ],
