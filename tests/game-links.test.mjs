@@ -137,6 +137,25 @@ test('Only an explicit calendar template can leave the app', () => {
   }
 });
 
+test('In-game history changes do not start another native loading timeout', () => {
+  const shell = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(shell, /onLoadStart\s*=/);
+  assert.match(shell, /onLoad=\{finishLoading\}/);
+  assert.match(shell, /onRenderProcessGone=\{handleLoadFailure\}/);
+});
+
+test('Android Back prefers the focused dialog over an earlier open dialog', () => {
+  const { page, messages } = mockPage();
+  let closed = false;
+  page.document = {
+    activeElement: { closest: () => ({ dispatchEvent: (event) => {closed = event.type === 'cancel';} }) },
+    querySelector: () => assert.fail('Dismiss only the top dialog'),
+  };
+  runInNewContext(backInGame, page);
+  assert.ok(closed);
+  assert.deepEqual(messages, []);
+});
+
 test('Account Back is handled by the web form before leaving the WebView', () => {
   const { page, messages } = mockPage();
   page.location.pathname = '/auth/signup';

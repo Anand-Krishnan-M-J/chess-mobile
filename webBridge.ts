@@ -6,6 +6,7 @@ export const installBridge = `
   window.__vigilHaptics = true;
   window.__wcConnect = true;
   window.__wcCalendar = true;
+  window.__wcHistoryNavigation = true;
   const send = data => window.ReactNativeWebView.postMessage(JSON.stringify(data));
   if (typeof navigator.share !== 'function') {
     let current;
@@ -32,7 +33,7 @@ export const installBridge = `
 
 export const backInGame = `
 (function(){
-  const modal=document.querySelector('dialog[open]');
+  const modal=document.activeElement?.closest?.('dialog[open]') || document.querySelector('dialog[open]');
   if (modal) {modal.dispatchEvent(new Event('cancel',{cancelable:true})); return;}
   if (location.pathname && location.pathname.startsWith('/auth/') &&
       !window.dispatchEvent(new Event('wc:account-back',{cancelable:true}))) return;

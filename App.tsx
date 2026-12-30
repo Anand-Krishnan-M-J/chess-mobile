@@ -48,7 +48,9 @@ function LoadingOverlay({ progress }: { progress: number }) {
       <ActivityIndicator size="large" color="#d7bc78" />
       <Text style={styles.loadingTitle}>Wizard’s Chess</Text>
       <Text style={styles.loadingText}>Entering the chamber…</Text>
-      {progress > 0 && <Text style={styles.progressText}>{Math.round(progress * 100)}%</Text>}
+      {progress > 0 && progress < 1 && (
+        <Text style={styles.progressText}>{Math.min(99, Math.round(progress * 100))}%</Text>
+      )}
     </SafeAreaView>
   );
 }
@@ -62,8 +64,8 @@ function LoadErrorScreen({ offline, onRetry }: { offline: boolean; onRetry: () =
       </Text>
       <Text style={styles.errorText}>
         {offline
-          ? 'Connect to the internet, then try again. Your game will open when the connection is ready.'
-          : 'The chess chamber could not be opened. Check your connection and try again.'}
+          ? 'Reconnect to the internet and try again.'
+          : 'Check your connection, then retry this screen.'}
       </Text>
       <Pressable
         accessibilityRole="button"
@@ -96,6 +98,7 @@ function ChessShell() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const exitPromptVisible = useRef(false);
 
@@ -104,8 +107,11 @@ function ChessShell() {
     if (!next || next === current.current) return;
     const open = () => {
       current.current = next;
+      canGoBack.current = false;
+      setLoadProgress(0);
       setUri(next);
       setLoadAttempt((attempt) => attempt + 1);
+      setTimedOut(false);
       setLoadFailed(false);
       setIsLoading(true);
     };
@@ -135,10 +141,12 @@ function ChessShell() {
   }, [openLink]);
   const offline = IS_REMOTE_WEB_APP && (isConnected === false || isInternetReachable === false);
   // After a successful load, a temporary network drop must not destroy an active game.
-  const showErrorScreen = loadFailed || (offline && isLoading);
+  const showErrorScreen = loadFailed || (isLoading && (offline || timedOut));
 
   const retry = useCallback(() => {
+    canGoBack.current = false;
     setUri(current.current);
+    setTimedOut(false);
     setLoadFailed(false);
     setLoadProgress(0);
     setIsLoading(true);
@@ -147,6 +155,9 @@ function ChessShell() {
   }, []);
 
   const finishLoading = useCallback(() => {
+    // A late success may recover a slow connection. A document HTTP error
+    // can also emit load-finish and must remain visible until a real retry.
+    setTimedOut(false);
     setLoadProgress(1);
     setIsLoading(false);
   }, []);
@@ -157,19 +168,22 @@ function ChessShell() {
   }, []);
 
   useEffect(() => {
-    if (!isLoading || loadFailed) return;
+    if (!uri || offline || !isLoading || loadFailed) return;
 
     // Never leave the native overlay up indefinitely when WebView callbacks stall.
-    const timeout = setTimeout(handleLoadFailure, LOAD_TIMEOUT_MS);
+    const timeout = setTimeout(() => setTimedOut(true), LOAD_TIMEOUT_MS);
     return () => clearTimeout(timeout);
-  }, [handleLoadFailure, isLoading, loadAttempt, loadFailed]);
+  }, [isLoading, loadAttempt, loadFailed, offline, uri]);
 
   const confirmBack = useCallback(() => {
     if (exitPromptVisible.current) return;
     const path = new URL(current.current).pathname;
     const lobby = () => {
       current.current = WEB_APP_URL;
+      canGoBack.current = false;
+      setLoadProgress(0);
       setUri(WEB_APP_URL);
+      setTimedOut(false);
       setLoadFailed(false);
       setIsLoading(true);
       setLoadAttempt((x) => x + 1);
@@ -339,11 +353,8 @@ function ChessShell() {
           androidLayerType="hardware"
           webviewDebuggingEnabled={__DEV__}
           onMessage={handleMessage}
-          onLoadStart={() => {
-            setLoadFailed(false);
-            setLoadProgress(0);
-            setIsLoading(true);
-          }}
+          // Android emits load-start for pushState too, without a matching
+          // finish. Only mounting a new WebView should arm the boot timeout.
           onLoad={finishLoading}
           onLoadProgress={(event) => {
             const progress = event.nativeEvent.progress;
