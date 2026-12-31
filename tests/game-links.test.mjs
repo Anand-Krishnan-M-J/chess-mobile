@@ -55,6 +55,9 @@ function mockPage(origin = host) {
     setTimeout,
     clearTimeout,
     DOMException,
+    CustomEvent,
+    EventTarget,
+    dispatchEvent() { return true; },
     Event,
     addEventListener() {},
   };
@@ -102,7 +105,7 @@ test('Back cancels an open dialog before asking the shell to leave the board', (
   assert.equal(messages.length, 0);
   page.document.querySelector = () => null;
   runInNewContext(backInGame, page);
-  assert.deepEqual(messages, [{ type: 'BACK' }]);
+  assert.deepEqual(messages, [{ type: 'BACK', url: host + '/' }]);
 });
 
 test('Android links cover guides and puzzle collections without forwarding arbitrary data', () => {
@@ -141,7 +144,7 @@ test('In-game history changes do not start another native loading timeout', () =
   const shell = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(shell, /onLoadStart\s*=/);
   assert.match(shell, /onLoad=\{finishLoading\}/);
-  assert.match(shell, /onRenderProcessGone=\{handleLoadFailure\}/);
+  assert.match(shell, /onRenderProcessGone=[\s\S]*recoveries\.current\+\+ === 0\) retry\(\);\s*else handleLoadFailure\(\)/);
 });
 
 test('Android Back prefers the focused dialog over an earlier open dialog', () => {
@@ -167,4 +170,23 @@ test('Account Back is handled by the web form before leaving the WebView', () =>
   };
   runInNewContext(backInGame, page);
   assert.deepEqual(messages, []);
+});
+test('Voice partials, final results and cancel use the active recognition session', () => {
+  const { page, messages } = mockPage();
+  page.__wcAndroidSpeech = true;
+  runInNewContext(installBridge, page);
+  const rec = new page.SpeechRecognition();
+  const results = [];
+  rec.onresult = ({results: [r]}) => results.push([r[0].transcript,r.isFinal]);
+  rec.onend = () => results.push('end');
+  rec.start();
+  const {id,type} = messages.at(-1);
+  assert.equal(type,'START_VOICE');
+  page.__wcVoice({type:'VOICE_RESULT',id,text:'knight',isFinal:false});
+  page.__wcVoice({type:'VOICE_RESULT',id,text:'knight f3',isFinal:true});
+  rec.start();
+  page.__wcVoice({type:'VOICE_RESULT',id,text:'late',isFinal:true});
+  rec.abort();
+  assert.deepEqual(results,[['knight',false],['knight f3',true],'end','end']);
+  assert.equal(messages.at(-1).type,'STOP_VOICE');
 });

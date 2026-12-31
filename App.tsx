@@ -12,6 +12,10 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
+  DeviceEventEmitter,
+  NativeModules,
+  PermissionsAndroid,
+  Platform,
   Pressable,
   Share,
   StyleSheet,
@@ -19,13 +23,22 @@ import {
 } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
+const speech = Platform.OS === 'android' ? NativeModules.WizSpeech : undefined;
+const setupBridge = (speech ? "window.__wcAndroidSpeech=true;" : "") + installBridge;
+
 const BACKGROUND = '#08090d';
 const IS_REMOTE_WEB_APP = /^https?:\/\//i.test(WEB_APP_URL);
 const LOAD_TIMEOUT_MS = 20_000;
 
 type NativeMessage = {
   url?: string;
+  id?: string;
+  lang?: string;
+  abort?: boolean;
   type?:
+    | 'START_VOICE'
+    | 'STOP_VOICE'
+    | 'GOOGLE_SIGN_IN'
     | 'ROUTE'
     | 'BACK'
     | 'SHARE'
@@ -218,6 +231,28 @@ function ChessShell() {
     );
   }, [loadFailed, isLoading]);
 
+  const activeVoice = useRef<string | null>(null);
+  const recoveries = useRef(0);
+  const cancelVoice = useCallback(() => {
+    activeVoice.current = null;
+    speech?.stop(true);
+  }, []);
+
+  const deliverVoice = useCallback((data: {type: string; id: string; text: string; isFinal: boolean}) => {
+    if (!data.id || activeVoice.current !== data.id) return;
+    if (data.isFinal || data.type === 'VOICE_ERROR') activeVoice.current = null;
+    web.current?.injectJavaScript(
+      "if(location.origin==='https://www.wizchess.fun')window.__wcVoice?.(" +
+        JSON.stringify(data) + ");true;",
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!speech) return;
+    const sub = DeviceEventEmitter.addListener('WizVoice', deliverVoice);
+    return () => { sub.remove(); cancelVoice(); };
+  }, [cancelVoice, deliverVoice, loadAttempt]);
+
   const handleMessage = useCallback(
     (event: WebViewMessageEvent) => {
       if (!isGameOrigin(event.nativeEvent.url) || event.nativeEvent.data.length > 2048) return;
@@ -235,8 +270,30 @@ function ChessShell() {
         case 'ROUTE':
           if (message.url && isGameOrigin(message.url)) current.current = message.url;
           break;
+        case 'START_VOICE': {
+          const { id, lang } = message;
+          if (!speech || typeof id !== 'string' || !/^\d{1,10}$/.test(id)) return;
+          activeVoice.current = id;
+          const denied = () => deliverVoice({ type: 'VOICE_ERROR', id, text: 'not-allowed', isFinal: true });
+          void PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)
+            .then(status => {
+              if (activeVoice.current !== id) return;
+              if (status !== PermissionsAndroid.RESULTS.GRANTED) return denied();
+              speech.start(id, typeof lang === 'string' && /^[a-zA-Z-]{2,24}$/.test(lang) ? lang : 'en-US');
+            }).catch(denied);
+          break;
+        }
+        case 'STOP_VOICE':
+          if (activeVoice.current === message.id) {
+            if (message.abort) cancelVoice();
+            else speech?.stop(false);
+          }
+          break;
+        case 'GOOGLE_SIGN_IN':
         case 'CONNECT_ACCOUNT':
-          if (/^\/auth\/(login|signup)$/.test(new URL(event.nativeEvent.url).pathname)) {
+          // Android WebMessageListener supplies only the sender origin. ROUTE
+          // follows Next.js history, including client-side login navigation.
+          if (/^\/auth\/(login|signup)\/?$/.test(new URL(current.current).pathname)) {
             void Linking.openURL(WEB_APP_URL + '/auth/connect').catch(() =>
               Alert.alert('Open your browser', 'Visit www.wizchess.fun/auth/connect for an app code.'),
             );
@@ -264,6 +321,8 @@ function ChessShell() {
           break;
         }
         case 'BACK':
+          if (!message.url || !isGameOrigin(message.url)) return;
+          current.current = message.url;
           confirmBack();
           break;
         case 'PAWN_SELECT':
@@ -291,7 +350,7 @@ function ChessShell() {
           break;
       }
     },
-    [confirmBack],
+    [confirmBack, cancelVoice, deliverVoice],
   );
 
   useEffect(() => {
@@ -315,6 +374,8 @@ function ChessShell() {
           containerStyle={styles.webViewContainer}
           javaScriptEnabled={true}
           domStorageEnabled={true}
+          cacheEnabled={true}
+          pullToRefreshEnabled={false}
           allowsInlineMediaPlayback={true}
           mediaPlaybackRequiresUserAction={false}
           allowsFullscreenVideo={true}
@@ -328,8 +389,8 @@ function ChessShell() {
           geolocationEnabled={false}
           thirdPartyCookiesEnabled={false}
           javaScriptCanOpenWindowsAutomatically={false}
-          injectedJavaScript={installBridge}
-          injectedJavaScriptBeforeContentLoaded={installBridge}
+          injectedJavaScript={setupBridge}
+          injectedJavaScriptBeforeContentLoaded={setupBridge}
           onNavigationStateChange={(state) => {
             if (isGameOrigin(state.url)) {
               current.current = state.url;
@@ -364,7 +425,11 @@ function ChessShell() {
             if (__DEV__) console.warn('[WebView] Load error:', event.nativeEvent);
             handleLoadFailure();
           }}
-          onRenderProcessGone={handleLoadFailure}
+          onRenderProcessGone={() => {
+            cancelVoice();
+            if (recoveries.current++ === 0) retry();
+            else handleLoadFailure();
+          }}
           onHttpError={(event) => {
             const withoutTrailingSlash = (url: string) => url.replace(/\/$/, '');
             if (

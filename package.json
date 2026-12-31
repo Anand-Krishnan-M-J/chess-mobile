@@ -24,6 +24,7 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "sync:assets": "node scripts/sync-web-assets.mjs",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",

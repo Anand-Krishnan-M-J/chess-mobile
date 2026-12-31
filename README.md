@@ -10,7 +10,17 @@ Edit `WEB_APP_URL` in `gameLinks.ts`. It defaults to:
 https://www.wizchess.fun
 ```
 
-A commented `file:///android_asset/web/index.html` alternative is included for a future bundled static export. The static export and asset-copying process are intentionally not enabled yet. Camera and microphone access require HTTPS when using the remote site.
+The WebView keeps the production HTTPS origin for sessions, account codes and calls. The Android plugin grants camera or microphone access only for a matching trusted top-level site and after Android grants runtime permission. Google uses the existing browser account-code exchange. Native Android speech events feed the web game's voice parser.
+
+## Android asset pack
+
+Run `npm run sync:assets` before prebuild or EAS Build. The default input is the sibling Wizards-Chess checkout. To choose a different checkout, use `npm run sync:assets -- /path/to/Wizards-Chess/public`. Keep its source and public files at the same revision.
+
+The script stages public models, textures, decoders and sounds in `bundled-web/`. Git ignores this generated directory. EAS includes it through `.easignore`, then the Expo plugin validates each digest and copies the pack into Android assets. Rebuild the native app after syncing. Re-run Expo prebuild when changing the plugin, installing dependencies or upgrading react-native-webview. It targets the installed new-architecture manager and fails if an upstream integration point changes.
+
+The web prebuild writes `/wc-assets.json`. The Android client compares the live file hashes when the index arrives and sends changed or unknown URLs to the network. Revision query strings must match exactly. During the initial index request or if it fails, the bundled index applies. For immediate invalidation, change the URL revision when changing a model. Web UI assets stay on the network.
+
+For debug diagnostics, run `adb -s emulator-5556 logcat -s WizChessAssets` with the appropriate emulator serial. Production APKs omit the diagnostic logging and WebView inspection. Test the APK in both orientations before promoting the web deployment or building the store bundle.
 
 `CAMERA` and `RECORD_AUDIO` are declared because this chess site supports WebRTC calls. Remove both from `app.json` if you ship a version without voice/video. `react-native-webview` handles the corresponding Android runtime requests. Expo Haptics contributes its own `VIBRATE` permission.
 

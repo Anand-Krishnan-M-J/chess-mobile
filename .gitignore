@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Staged public game files, included by .easignore
+/bundled-web/
